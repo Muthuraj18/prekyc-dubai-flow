@@ -1,0 +1,45 @@
+# AWS Amplify build settings for both frontends in this repository.
+# Create one Amplify app per folder, tick "My app is a monorepo" and set the
+# root directory to rm or client — Amplify picks the matching entry below.
+# Vite 8 needs Node.js 20.19+ / 22.12+, so Node 22 is installed first
+# (Amplify's default build image uses Node 18).
+version: 1
+applications:
+  - appRoot: rm
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            - nvm install 22
+            - nvm use 22
+            - node -v
+            - npm ci --cache .npm --prefer-offline
+        build:
+          commands:
+            - npm run build
+      artifacts:
+        baseDirectory: dist
+        files:
+          - '**/*'
+      cache:
+        paths:
+          - .npm/**/*
+  - appRoot: client
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            - nvm install 22
+            - nvm use 22
+            - node -v
+            - npm ci --cache .npm --prefer-offline
+        build:
+          commands:
+            - npm run build
+      artifacts:
+        baseDirectory: dist
+        files:
+          - '**/*'
+      cache:
+        paths:
+          - .npm/**/*
