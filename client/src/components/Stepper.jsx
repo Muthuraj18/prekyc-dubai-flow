@@ -5,6 +5,7 @@ const STEPS = [
   { key: 'verify', label: 'Verify' },
   { key: 'payment', label: 'Payment' },
   { key: 'ipv', label: 'IPV' },
+  { key: 'esign', label: 'eSign' },
 ]
 
 export default function Stepper({ activeIndex, completedCount }) {

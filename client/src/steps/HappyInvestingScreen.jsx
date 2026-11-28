@@ -4,11 +4,11 @@ const REDIRECT_URL = 'https://www.aionioncapital.com/'
 const SECONDS = 10
 
 /**
- * Final screen after Video IPV. Shows the AIONION "Happy Investing..!"
+ * Final screen after Video IPV and the (optional) eSign. Shows the AIONION "Happy Investing..!"
  * congratulations card for 10 seconds, then sends the client to the
  * company website.
  */
-export default function HappyInvestingScreen() {
+export default function HappyInvestingScreen({ esigned = false }) {
   const [left, setLeft] = useState(SECONDS)
 
   useEffect(() => {
@@ -49,9 +49,16 @@ export default function HappyInvestingScreen() {
           <p className="mt-3 text-[0.95rem] italic leading-relaxed text-[#3a3f5c]">
             Your details have been submitted successfully.
           </p>
-          <p className="mt-3 text-[0.95rem] italic leading-relaxed text-[#3a3f5c]">
-            Our RM will contact you shortly to complete your account opening.
-          </p>
+          {esigned ? (
+            <p className="mt-3 text-[0.95rem] italic leading-relaxed text-[#3a3f5c]">
+              Your account opening form is eSigned and a copy has been sent to your registered
+              email.
+            </p>
+          ) : (
+            <p className="mt-3 text-[0.95rem] italic leading-relaxed text-[#3a3f5c]">
+              Our RM will contact you shortly to complete your account opening.
+            </p>
+          )}
           <p className="mt-3 text-[0.95rem] italic leading-relaxed text-[#3a3f5c]">
             Thank you for choosing AIONION Capital.
           </p>

@@ -57,16 +57,43 @@ export function verifyOtp(applicationId, channel, otp) {
   });
 }
 
-export function submitPayment(applicationId, { holderName, totalAmount, transactionId }) {
+/** Client already paid (UPI / bank transfer) and reports the provider + transaction id. */
+export function submitPayment(applicationId, { providerName, transactionId }) {
   return request("/payment/submit", {
     method: "POST",
     body: JSON.stringify({
       kyc_id: applicationId,
-      payment_holder_name: holderName,
-      total_amount: totalAmount,
+      provider_name: providerName,
       transaction_id: transactionId,
     }),
   });
+}
+
+export function createRazorpayOrder(applicationId) {
+  return request("/payment/razorpay/order", {
+    method: "POST",
+    body: JSON.stringify({ kyc_id: applicationId }),
+  });
+}
+
+export function verifyRazorpayPayment(applicationId, { razorpay_order_id, razorpay_payment_id, razorpay_signature }) {
+  return request("/payment/razorpay/verify", {
+    method: "POST",
+    body: JSON.stringify({ kyc_id: applicationId, razorpay_order_id, razorpay_payment_id, razorpay_signature }),
+  });
+}
+
+/** Starts Setu eSign; returns { status: 'pending', signingUrl } or { status: 'completed' }. */
+export function startEsign(applicationId, location = {}) {
+  return request(`/esign/applications/${encodeURIComponent(applicationId)}/start`, {
+    method: "POST",
+    body: JSON.stringify(location),
+  });
+}
+
+/** { status: 'completed' | 'pending' | 'failed' | 'name_mismatch' | 'not_started', message? } */
+export function getEsignStatus(applicationId) {
+  return request(`/esign/applications/${encodeURIComponent(applicationId)}/status`);
 }
 
 export async function uploadIpvCapture(applicationId, { videoBlob, photoBlob, latitude, longitude, accuracy, capturedAt }) {

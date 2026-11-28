@@ -6,6 +6,7 @@ import ReviewStep from './steps/ReviewStep.jsx'
 import VerifyStep from './steps/VerifyStep.jsx'
 import PaymentStep from './steps/PaymentStep.jsx'
 import IpvStep from './steps/IpvStep.jsx'
+import EsignStep from './steps/EsignStep.jsx'
 import HappyInvestingScreen from './steps/HappyInvestingScreen.jsx'
 import ThemeToggle from './components/ThemeToggle.jsx'
 import { ShieldIcon } from './components/icons.jsx'
@@ -16,7 +17,8 @@ const META = {
   verify: { active: 1, done: 1 },
   payment: { active: 2, done: 2 },
   ipv: { active: 3, done: 3 },
-  done: { active: 3, done: 4 },
+  esign: { active: 4, done: 4 },
+  done: { active: 4, done: 5 },
 }
 
 function getApplicationId() {
@@ -31,7 +33,19 @@ function getApplicationId() {
 // The step name lives in the URL path (e.g. /payment, /ipv) so each step is
 // a real, bookmarkable/refreshable/shareable link — appId (and any other
 // query params) stay untouched, only the pathname changes.
-const STEP_KEYS = ['review', 'verify', 'payment', 'ipv', 'done']
+const STEP_KEYS = ['review', 'verify', 'payment', 'ipv', 'esign', 'done']
+
+// Setu sends the client back to "/?appId=...&esign_return=1&id=...&success=..."
+// after the Aadhaar eSign.
+const isEsignReturn = () => new URLSearchParams(window.location.search).has('esign_return')
+
+// Drop Setu's return params so a refresh doesn't re-run the status check.
+function clearEsignReturnParams() {
+  if (!isEsignReturn()) return
+  const url = new URL(window.location.href)
+  ;['esign_return', 'id', 'success', 'signerIdentifier', 'esp'].forEach((key) => url.searchParams.delete(key))
+  window.history.replaceState(null, '', url)
+}
 
 function stepFromPathname(pathname) {
   const key = pathname.replace(/^\/+/, '')
@@ -45,7 +59,11 @@ export default function App() {
   const applicationId = getApplicationId()
   const [link, setLink] = useState(null)
   const [loadError, setLoadError] = useState('')
-  const [step, setStep] = useState(() => stepFromPathname(window.location.pathname) || 'review')
+  const [esignReturning] = useState(isEsignReturn)
+  const [esigned, setEsigned] = useState(false)
+  const [step, setStep] = useState(() =>
+    isEsignReturn() ? 'esign' : stepFromPathname(window.location.pathname) || 'review',
+  )
   const hasSyncedInitialUrl = useRef(false)
 
   const load = useCallback(() => {
@@ -67,11 +85,22 @@ export default function App() {
         if (bothVerified && isPaymentDone(data.paymentStatus))
           setStep((s) => (s === 'review' || s === 'verify' || s === 'payment' ? 'ipv' : s))
 
-        // Video IPV already done (the last step for the client), or an older
-        // application that was eSigned — go straight to the thank-you screen.
-        if (data.currentStage === 'ipv_completed' || data.esignStatus === 'completed' || data.isCompleted) {
-          setStep('done')
+        const esignDone = data.esignStatus === 'completed' || data.isCompleted
+        if (esignDone) setEsigned(true)
+
+        // Coming back from Setu: stay on the eSign step, which checks the status.
+        if (isEsignReturn()) {
+          setStep('esign')
+          return
         }
+        // Already eSigned — straight to the thank-you screen.
+        if (esignDone) {
+          setStep('done')
+          return
+        }
+        // Video IPV done — next is the eSign choice (unless they already chose to skip).
+        const ipvDone = data.ipvCompleted || data.currentStage === 'ipv_completed'
+        if (ipvDone) setStep((s) => (s === 'done' ? 'done' : 'esign'))
       })
       .catch((error) => setLoadError(error.message))
   }, [applicationId])
@@ -211,9 +240,22 @@ export default function App() {
               </div>
             )}
 
-            {step === 'ipv' && <IpvStep applicationId={applicationId} onNext={() => go('done')} />}
+            {step === 'ipv' && <IpvStep applicationId={applicationId} onNext={() => go('esign')} />}
 
-            {step === 'done' && <HappyInvestingScreen />}
+            {step === 'esign' && (
+              <EsignStep
+                applicationId={applicationId}
+                email={link.email}
+                returning={esignReturning}
+                onDone={(signed) => {
+                  if (signed) setEsigned(true)
+                  clearEsignReturnParams()
+                  go('done')
+                }}
+              />
+            )}
+
+            {step === 'done' && <HappyInvestingScreen esigned={esigned} />}
           </section>
 
           <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[0.66rem] font-medium text-white/75 drop-shadow-[0_1px_3px_rgba(0,0,0,0.5)]">
