@@ -14,7 +14,7 @@ export default function Logo({ className = '' }) {
     >
       {!failed ? (
         <img
-          src="/aionion-logo.png"
+          src={`${import.meta.env.BASE_URL}aionion-logo.png`}
           alt="AIONION Capital — Research | Trust | Forever"
           className="h-[68px] w-auto max-w-[320px] object-contain"
           decoding="async"

@@ -47,8 +47,14 @@ function clearEsignReturnParams() {
   window.history.replaceState(null, '', url)
 }
 
+// The build's base path without its trailing slash: "/kycd" when served under
+// rmkyc.aionioncapital.com/kycd, "" in local dev.
+const BASE_PATH = import.meta.env.BASE_URL.replace(/\/+$/, '')
+
 function stepFromPathname(pathname) {
-  const key = pathname.replace(/^\/+/, '')
+  let path = pathname
+  if (BASE_PATH && path.startsWith(BASE_PATH)) path = path.slice(BASE_PATH.length)
+  const key = path.replace(/^\/+/, '')
   return STEP_KEYS.includes(key) ? key : null
 }
 
@@ -114,7 +120,7 @@ export default function App() {
   // extra back-button hop; every step change after that pushes a real
   // history entry so browser back/forward moves between steps.
   useEffect(() => {
-    const target = `/${step}`
+    const target = `${BASE_PATH}/${step}`
     if (window.location.pathname === target) {
       hasSyncedInitialUrl.current = true
       return

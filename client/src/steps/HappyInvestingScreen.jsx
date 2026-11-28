@@ -26,7 +26,7 @@ export default function HappyInvestingScreen({ esigned = false }) {
     <div className="animate-step -m-4 sm:-m-4">
       <div className="rounded-2xl bg-white px-5 py-8 text-center text-[#12142f] sm:rounded-3xl sm:px-8 sm:py-10">
         <img
-          src="/aionion-logo.png"
+          src={`${import.meta.env.BASE_URL}aionion-logo.png`}
           alt="AIONION Capital — Research | Trust | Forever"
           className="mx-auto h-14 w-auto max-w-[260px] object-contain sm:h-16"
         />
