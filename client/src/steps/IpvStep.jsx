@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRightIcon, CameraIcon, CheckIcon, LocationIcon, InfoIcon } from '../components/icons.jsx'
 import { uploadIpvCapture } from '../lib/api.js'
 import { loadFaceGuard, analyseFrame, GUARD } from '../lib/faceGuard.js'
+import { isWithinIndia, OUTSIDE_INDIA_MESSAGE } from '../lib/indiaGeoFence.js'
 
 const RECORD_SECONDS = 5
 
@@ -36,7 +37,7 @@ export default function IpvStep({ applicationId, onNext }) {
   const [phase, setPhase] = useState('intro') // intro | live | recording | recorded | uploading | done
   const [camState, setCamState] = useState('idle') // idle | granted | denied
   const [loc, setLoc] = useState(null) // { lat, lng, accuracy }
-  const [locState, setLocState] = useState('idle') // idle | granted | denied
+  const [locState, setLocState] = useState('idle') // idle | granted | denied | outside (not in India)
   const [seconds, setSeconds] = useState(RECORD_SECONDS)
   const [clipUrl, setClipUrl] = useState('')
   const [photoUrl, setPhotoUrl] = useState('')
@@ -188,7 +189,8 @@ export default function IpvStep({ applicationId, onNext }) {
             lng: pos.coords.longitude,
             accuracy: Math.round(pos.coords.accuracy),
           })
-          setLocState('granted')
+          // IPV is allowed only from within India (also enforced server-side).
+          setLocState(isWithinIndia(pos.coords.latitude, pos.coords.longitude) ? 'granted' : 'outside')
           resolve()
         },
         () => {
@@ -337,7 +339,7 @@ export default function IpvStep({ applicationId, onNext }) {
 
   async function submit() {
     const photo = photoBlobRef.current
-    if (!photo || !loc) return
+    if (!photo || !loc || locState !== 'granted') return
 
     setUploadError('')
     setPhase('uploading')
@@ -452,9 +454,11 @@ export default function IpvStep({ applicationId, onNext }) {
           <LocationIcon className="h-3.5 w-3.5" />
           {locState === 'granted' && loc
             ? `${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)} · ±${loc.accuracy}m`
-            : locState === 'denied'
-              ? 'Location blocked'
-              : 'Location needed'}
+            : locState === 'outside'
+              ? 'Outside India'
+              : locState === 'denied'
+                ? 'Location blocked'
+                : 'Location needed'}
         </StatusPill>
         {showGuardHint && (
           <StatusPill ok={guardCode === 'ready'} pending={guardCode === 'loading' || guardCode === 'unavailable'}>
@@ -533,6 +537,16 @@ export default function IpvStep({ applicationId, onNext }) {
         </div>
       )}
 
+      {locState === 'outside' && phase !== 'intro' && (
+        <div
+          role="alert"
+          className="mt-2 flex gap-1.5 rounded-lg bg-bad/[0.12] p-2 text-[0.68rem] font-semibold leading-snug text-bad ring-1 ring-bad/45"
+        >
+          <InfoIcon className="mt-0.5 h-3 w-3 shrink-0" />
+          {OUTSIDE_INDIA_MESSAGE}
+        </div>
+      )}
+
       {(camState === 'denied' || locState === 'denied') && phase !== 'intro' && (
         <div className="mt-2 flex gap-1.5 rounded-lg bg-bad/[0.12] p-2 text-[0.68rem] leading-snug text-bad">
           <InfoIcon className="mt-0.5 h-3 w-3 shrink-0" />
@@ -569,7 +583,7 @@ export default function IpvStep({ applicationId, onNext }) {
                   ? GUARD_MESSAGE[guardCode]
                   : `Start recording (${RECORD_SECONDS}s)`}
             </button>
-            {(camState === 'denied' || locState === 'denied') && (
+            {(camState === 'denied' || locState === 'denied' || locState === 'outside') && (
               <button
                 type="button"
                 onClick={startIpv}
