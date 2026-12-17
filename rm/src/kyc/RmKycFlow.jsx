@@ -19,6 +19,9 @@ import Step8Review from "./steps/Step8Review";
 
 const STORAGE_KEY = "rmKycDraft";
 
+// The RM Dashboard opens a saved application with "#resume=<signed token>".
+const readResumeToken = () => new URLSearchParams(window.location.hash.slice(1)).get("resume");
+
 const STEPS = [
   {
     key: "lead",
@@ -139,6 +142,10 @@ function emptyData() {
 }
 
 export default function RmKycFlow() {
+  const [resumeToken] = useState(readResumeToken);
+  const [resumeStatus, setResumeStatus] = useState(resumeToken ? "loading" : "");
+  const [resumeError, setResumeError] = useState("");
+
   const [data, setData] = useState(() => {
     // A reload on a step page (/panIdentity, /bank, …) resumes the draft
     // saved in localStorage — including the saved lead — so the RM doesn't
@@ -184,6 +191,41 @@ export default function RmKycFlow() {
     return index >= 0 ? index : 0;
   });
 
+  // Load the saved application and go straight to Review & Send.
+  useEffect(() => {
+    if (!resumeToken) return;
+    let cancelled = false;
+
+    fetch(apiUrl("/api/kyc/resume"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: resumeToken }),
+    })
+      .then(async (response) => {
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.draft) throw new Error(result.message || "Unable to open this application.");
+        if (cancelled) return;
+        const empty = emptyData();
+        setData({
+          ...empty,
+          ...result.draft,
+          personal: { ...empty.personal, ...result.draft.personal },
+          resumed: true,
+        });
+        setStepIndex(STEPS.length - 1);
+        setResumeStatus("");
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setResumeError(error.message);
+        setResumeStatus("error");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [resumeToken]);
+
   const [saveMessage, setSaveMessage] = useState("");
   const [saveError, setSaveError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -197,8 +239,9 @@ export default function RmKycFlow() {
   // an extra back-button hop; every step change after that pushes a real
   // history entry so browser back/forward moves between steps.
   useEffect(() => {
+    if (resumeStatus) return;
     const target = `/${STEPS[stepIndex].key}`;
-    if (window.location.pathname === target && !window.location.search) {
+    if (window.location.pathname === target && !window.location.search && !window.location.hash) {
       hasSyncedInitialUrl.current = true;
       return;
     }
@@ -208,7 +251,7 @@ export default function RmKycFlow() {
       window.history.replaceState(null, "", target);
       hasSyncedInitialUrl.current = true;
     }
-  }, [stepIndex]);
+  }, [stepIndex, resumeStatus]);
 
   // Browser back/forward between steps.
   useEffect(() => {
@@ -239,6 +282,7 @@ export default function RmKycFlow() {
   // point was lost, which is why Lead and PAN & Identity details went
   // missing by the time the flow came back on Bank/Review.
   useEffect(() => {
+    if (resumeStatus) return;
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
@@ -246,12 +290,15 @@ export default function RmKycFlow() {
         savedAt: new Date().toISOString(),
       }),
     );
-  }, [data]);
+  }, [data, resumeStatus]);
 
-  const step = STEPS[stepIndex];
+  // A resumed application holds only what Review & Send shows, so the earlier
+  // steps stay closed rather than saving blanks over the stored details.
+  const shownIndex = data.resumed ? STEPS.length - 1 : stepIndex;
+  const step = STEPS[shownIndex];
 
-  const isFirst = stepIndex === 0;
-  const isLast = stepIndex === STEPS.length - 1;
+  const isFirst = shownIndex === 0;
+  const isLast = shownIndex === STEPS.length - 1;
 
 
   const updateStepData = (stepKey) => (value) => {
@@ -1047,6 +1094,16 @@ export default function RmKycFlow() {
 
   const StepComponent = step.Component;
 
+  if (resumeStatus) {
+    return (
+      <div className="mx-auto max-w-xl p-8 text-center">
+        <p className={`text-sm font-medium ${resumeStatus === "error" ? "text-rose-600" : "text-slate-500"}`}>
+          {resumeStatus === "error" ? resumeError : "Opening the application..."}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-5xl">
       {/* Header */}
@@ -1100,10 +1157,11 @@ export default function RmKycFlow() {
               onClick={() =>
                 setStepIndex(index)
               }
+              disabled={data.resumed}
               className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
-                index === stepIndex
+                index === shownIndex
                   ? "bg-blue-600 text-white"
-                  : index < stepIndex
+                  : index < shownIndex
                     ? "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
                     : "bg-slate-100 text-slate-400 dark:bg-slate-900 dark:text-slate-600"
               }`}
