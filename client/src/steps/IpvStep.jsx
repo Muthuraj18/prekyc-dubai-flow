@@ -270,7 +270,14 @@ export default function IpvStep({ applicationId, onNext }) {
       if (!window.MediaRecorder) throw new Error('no MediaRecorder')
       const candidates = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4']
       const mimeType = candidates.find((t) => MediaRecorder.isTypeSupported?.(t)) || ''
-      const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      // Cap the bitrate: a 5-second liveness clip does not need the device default (several Mbps on
+      // phones). Uncapped iPhone clips went over the API's ~4.4 MB request limit, and that 413 comes
+      // back without CORS headers, so Safari only showed "Load failed".
+      const rec = new MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        videoBitsPerSecond: 500000,
+        audioBitsPerSecond: 32000,
+      })
       rec.ondataavailable = (e) => e.data.size && chunksRef.current.push(e.data)
       rec.onstop = () => finalizeRecorded(new Blob(chunksRef.current, { type: mimeType || 'video/webm' }))
       recorderRef.current = rec

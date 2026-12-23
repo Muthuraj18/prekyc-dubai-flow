@@ -108,14 +108,61 @@ export async function uploadIpvCapture(applicationId, { videoBlob, photoBlob, la
   if (accuracy != null) body.append("accuracy", String(accuracy));
   if (capturedAt) body.append("capturedAt", capturedAt.toISOString());
 
-  const response = await fetch(`${API_BASE}/api/kyc/leads/${encodeURIComponent(applicationId)}/ipv`, {
-    method: "POST",
-    body,
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(result.message || "Unable to upload the IPV capture.");
-    throw error;
+  // API Gateway -> Lambda rejects requests over ~4.4 MB of file data with a 413 that has no CORS
+  // headers, so the browser only reports "Load failed". Catch that here with a clear message
+  // instead of sending (and retrying) an upload that cannot succeed.
+  const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+  const totalBytes = (photoBlob?.size || 0) + (videoBlob?.size || 0);
+  if (totalBytes > MAX_UPLOAD_BYTES) {
+    const mb = (totalBytes / (1024 * 1024)).toFixed(1);
+    throw new Error(
+      `This recording is too large to upload (${mb} MB). Tap Retake and record again; if this keeps happening, contact your RM.`,
+    );
   }
-  return result;
+
+  // Mobile connections often drop mid-upload. The browser then rejects fetch with
+  // a bare TypeError ("Load failed" on iPhone Safari, "Failed to fetch" on Chrome)
+  // that tells the client nothing. The server side is safe to repeat (it overwrites
+  // the same S3 files and columns, and the stage only moves forward), so retry
+  // dropped connections and gateway hiccups a couple of times before giving up.
+  const url = `${API_BASE}/api/kyc/leads/${encodeURIComponent(applicationId)}/ipv`;
+  const RETRY_DELAYS_MS = [1500, 4000];
+  const ATTEMPT_TIMEOUT_MS = 60000;
+  const RETRYABLE_STATUS = new Set([502, 503, 504]);
+
+  for (let attempt = 0; ; attempt += 1) {
+    const canRetry = attempt < RETRY_DELAYS_MS.length;
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS) : null;
+
+    let response;
+    try {
+      response = await fetch(url, { method: "POST", body, signal: controller?.signal });
+    } catch {
+      // Network failure or our own timeout: no usable response came back.
+      if (canRetry) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+        continue;
+      }
+      const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+      throw new Error(
+        offline
+          ? "You appear to be offline. Reconnect to the internet and tap Submit again — your recording is kept."
+          : "Your connection dropped while sending the video. Check your internet (switching to Wi-Fi often helps) and tap Submit again — your recording is kept.",
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+
+    if (RETRYABLE_STATUS.has(response.status) && canRetry) {
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+      continue;
+    }
+
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(result.message || "Unable to upload the IPV capture.");
+    }
+    return result;
+  }
 }
